@@ -14,14 +14,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CartBadge } from '../../components/CartBadge';
+import { MarketCategoryNeonIcon } from '../../components/MarketCategoryNeonIcon';
 import { colors } from '../../constants/theme';
 import { useCart } from '../../context/CartContext';
 import { ThemePalette, useTheme } from '../../context/ThemeContext';
 import { formatMillimes } from '../../services/cart';
-import { CatalogProduct, fetchCoursesProducts } from '../../services/catalog';
+import {
+  CatalogBusinessWithCategories,
+  CatalogProduct,
+  fetchCoursesBusinessesWithCategories,
+  fetchCoursesProducts,
+} from '../../services/catalog';
 
 type MarketProductItem = {
   id: string;
+  businessId: string;
+  businessName?: string;
   name: string;
   category: string;
   priceMillimes: number;
@@ -30,38 +38,25 @@ type MarketProductItem = {
   hasVariants?: boolean;
 };
 
-function getCategoryIcon(cat: string): keyof typeof Ionicons.glyphMap {
-  const lower = cat.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (lower === 'tous') return 'apps-outline';
-  if (lower.includes('boisson') || lower.includes('eau') || lower.includes('jus') || lower.includes('soda')) return 'water-outline';
-  if (lower.includes('epicerie') || lower.includes('course') || lower.includes('aliment')) return 'basket-outline';
-  if (lower.includes('pharmac') || lower.includes('sante') || lower.includes('medicament')) return 'medkit-outline';
-  if (lower.includes('hygiene') || lower.includes('beaute') || lower.includes('soin')) return 'sparkles-outline';
-  if (lower.includes('local') || lower.includes('terroir') || lower.includes('huile') || lower.includes('bio')) return 'leaf-outline';
-  if (lower.includes('boulangerie') || lower.includes('pain') || lower.includes('patisserie') || lower.includes('croissant')) return 'nutrition-outline';
-  if (lower.includes('fruit') || lower.includes('legume') || lower.includes('primeur')) return 'nutrition-outline';
-  if (lower.includes('snack') || lower.includes('biscuit') || lower.includes('chocolat') || lower.includes('bonbon')) return 'fast-food-outline';
-  if (lower.includes('lait') || lower.includes('fromage') || lower.includes('cremerie') || lower.includes('yaourt')) return 'cafe-outline';
-  if (lower.includes('bebe') || lower.includes('enfant')) return 'happy-outline';
-  if (lower.includes('animal') || lower.includes('animaux')) return 'paw-outline';
-  if (lower.includes('maison') || lower.includes('entretien') || lower.includes('nettoyage')) return 'home-outline';
-  return 'pricetag-outline';
-}
-
 export default function MarketScreen() {
   const { palette } = useTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
   const [selectedCategory, setSelectedCategory] = useState('Tous');
   const [searchQuery, setSearchQuery] = useState('');
   const [dbProducts, setDbProducts] = useState<CatalogProduct[]>([]);
+  const [dbStores, setDbStores] = useState<CatalogBusinessWithCategories[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const { items, addProduct, updateQuantity, removeItem, totalItemsCount, subtotalMillimes } = useCart();
 
   const loadProducts = useCallback(async () => {
-    const data = await fetchCoursesProducts();
-    setDbProducts(data);
+    const [productsData, storesData] = await Promise.all([
+      fetchCoursesProducts(),
+      fetchCoursesBusinessesWithCategories(),
+    ]);
+    setDbProducts(productsData);
+    setDbStores(storesData);
     setIsLoading(false);
     setRefreshing(false);
   }, []);
@@ -89,11 +84,14 @@ export default function MarketScreen() {
   const allProducts: MarketProductItem[] = useMemo(() => {
     return dbProducts.map((p) => ({
       id: p.id,
+      businessId: p.businessId,
+      businessName: p.businessName,
       name: p.name,
       category: p.category || 'Courses',
       priceMillimes: p.priceMillimes,
       image: p.imageUrl || 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=500',
-      unit: 'REDGO Direct',
+      unit: p.businessName || 'REDGO Direct',
+      hasVariants: p.hasVariants,
     }));
   }, [dbProducts]);
 
@@ -120,6 +118,10 @@ export default function MarketScreen() {
   }, [allProducts, searchQuery, selectedCategory]);
 
   const handleAdd = (product: MarketProductItem) => {
+    if (product.hasVariants) {
+      router.push(`/market/product/${product.id}`);
+      return;
+    }
     const existing = cartQuantities.get(product.id);
     if (existing) {
       updateQuantity(existing.key, existing.quantity + 1);
@@ -127,8 +129,8 @@ export default function MarketScreen() {
       addProduct({
         productId: product.id,
         productType: 'courses',
-        businessId: 'courses_hub_msaken',
-        businessName: 'Courses REDGO',
+        businessId: product.businessId || 'courses_hub_msaken',
+        businessName: product.businessName || 'Courses REDGO',
         productName: product.name,
         productImage: product.image,
         unitPriceMillimes: product.priceMillimes,
@@ -222,33 +224,106 @@ export default function MarketScreen() {
           </View>
         </View>
 
-        {/* Categories Horizontal Pills */}
+        {/* Categories Horizontal Neon Icons */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoriesRow}
+          contentContainerStyle={[styles.categoriesRow, { alignItems: 'flex-start' }]}
         >
           {categories.map((cat) => {
             const isActive = selectedCategory === cat;
-            const iconName = getCategoryIcon(cat);
             return (
               <Pressable
                 key={cat}
-                style={[styles.categoryPill, isActive && styles.categoryPillActive]}
+                style={{
+                  alignItems: 'center',
+                  width: 74,
+                  gap: 6,
+                }}
                 onPress={() => setSelectedCategory(cat)}
               >
-                <Ionicons
-                  name={iconName}
-                  size={14}
-                  color={isActive ? '#FFFFFF' : colors.textSecondary}
-                />
-                <Text style={[styles.categoryText, isActive && styles.categoryTextActive]}>
+                <MarketCategoryNeonIcon category={cat} size={54} active={isActive} />
+                <Text
+                  style={[
+                    styles.categoryText,
+                    { textAlign: 'center', fontSize: 11 },
+                    isActive && { color: colors.primary, fontWeight: '800' },
+                  ]}
+                  numberOfLines={2}
+                >
                   {cat}
                 </Text>
               </Pressable>
             );
           })}
         </ScrollView>
+
+        {/* Nos Épiceries & Commerces */}
+        {dbStores.length > 0 ? (
+          <View style={{ marginBottom: 18 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <View>
+                <Text style={{ color: palette.text, fontSize: 16, fontWeight: '900' }}>
+                  Nos Épiceries & Commerces
+                </Text>
+                <Text style={{ color: palette.textSecondary, fontSize: 11, marginTop: 2 }}>
+                  Consultez les rayons de chaque partenaire
+                </Text>
+              </View>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 12 }}
+            >
+              {dbStores.map((store) => (
+                <Pressable
+                  key={store.id}
+                  style={({ pressed }) => [
+                    {
+                      width: 210,
+                      borderRadius: 16,
+                      backgroundColor: palette.card,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                      overflow: 'hidden',
+                    },
+                    pressed && { borderColor: palette.primary },
+                  ]}
+                  onPress={() => router.push(`/market/store/${store.id}`)}
+                >
+                  <Image
+                    source={{
+                      uri:
+                        store.coverImageUrl ||
+                        'https://images.unsplash.com/photo-1542838132-92c53300491e?w=600',
+                    }}
+                    style={{ width: '100%', height: 96 }}
+                    contentFit="cover"
+                  />
+                  <View style={{ padding: 10, gap: 4 }}>
+                    <Text style={{ color: palette.text, fontSize: 14, fontWeight: '800' }} numberOfLines={1}>
+                      {store.name}
+                    </Text>
+                    <Text style={{ color: palette.textSecondary, fontSize: 11 }} numberOfLines={1}>
+                      {store.description || store.address || 'Épicerie partenaire REDGO'}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="time-outline" size={12} color={palette.success} />
+                        <Text style={{ color: palette.textSecondary, fontSize: 10, fontWeight: '700' }}>15–25 min</Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="bicycle-outline" size={12} color={palette.primary} />
+                        <Text style={{ color: palette.textSecondary, fontSize: 10, fontWeight: '700' }}>2.500 DT</Text>
+                      </View>
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {/* Loading Indicator */}
         {isLoading ? (

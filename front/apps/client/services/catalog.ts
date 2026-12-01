@@ -60,7 +60,7 @@ export async function fetchCoursesProducts(): Promise<CatalogProduct[]> {
     const client = requireSupabase();
     const { data, error } = await client
       .from('products')
-      .select('*, businesses!inner(kind, is_active)')
+      .select('*, businesses!inner(name, kind, is_active)')
       .eq('businesses.kind', 'courses')
       .eq('is_available', true)
       .order('sort_order', { ascending: true })
@@ -74,6 +74,7 @@ export async function fetchCoursesProducts(): Promise<CatalogProduct[]> {
     return (data ?? []).map((row) => ({
       id: row.id,
       businessId: row.business_id,
+      businessName: (row as any).businesses?.name ?? undefined,
       name: row.name,
       description: row.description,
       category: row.category || 'Courses',
@@ -680,6 +681,74 @@ export async function fetchRestaurantsWithCategories(): Promise<CatalogBusinessW
     });
   } catch (err) {
     console.warn('fetchRestaurantsWithCategories catch :', err);
+    return [];
+  }
+}
+
+/**
+ * Récupère les épiceries / commerces Courses actifs avec leurs catégories associées.
+ */
+export async function fetchCoursesBusinessesWithCategories(): Promise<CatalogBusinessWithCategories[]> {
+  try {
+    const client = requireSupabase();
+    const { data, error } = await client
+      .from('businesses')
+      .select(`
+        *,
+        business_categories(
+          category_id,
+          sort_order,
+          is_active,
+          categories(id, name, slug, sort_order, is_active)
+        )
+      `)
+      .eq('kind', 'courses')
+      .eq('is_active', true)
+      .order('name', { ascending: true });
+
+    if (error) {
+      console.warn('Erreur fetchCoursesBusinessesWithCategories Supabase :', error.message);
+      return [];
+    }
+
+    return (data ?? []).map((b: any) => {
+      const bizCats: any[] = b.business_categories ?? [];
+      const activeCats = bizCats
+        .filter((bc: any) => bc.is_active !== false && bc.categories?.is_active !== false)
+        .map((bc: any) => {
+          const cat = bc.categories;
+          const order =
+            typeof bc.sort_order === 'number' && bc.sort_order > 0
+              ? bc.sort_order
+              : typeof cat.sort_order === 'number' && cat.sort_order > 0
+                ? cat.sort_order
+                : getCategoryFallbackOrder(cat.name);
+          return {
+            id: cat.id as string,
+            name: cat.name as string,
+            slug: cat.slug as string,
+            sortOrder: order,
+          };
+        })
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'fr'));
+
+      return {
+        id: b.id,
+        kind: b.kind as 'courses',
+        name: b.name,
+        description: b.description,
+        phone: b.phone,
+        address: b.address,
+        latitude: b.latitude,
+        longitude: b.longitude,
+        coverImageUrl: b.cover_image_url,
+        isActive: b.is_active,
+        categoryIds: activeCats.map((c) => c.id),
+        categoryNames: activeCats.map((c) => c.name),
+      };
+    });
+  } catch (err) {
+    console.warn('fetchCoursesBusinessesWithCategories catch :', err);
     return [];
   }
 }
