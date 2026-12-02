@@ -16,6 +16,7 @@ import { resolveBusinessCoordinates } from '../services/businessCoordinates';
 import { publishDriverLocation } from '../services/driverLocation';
 import { fetchMissionLocationDetails } from '../services/driverMissions';
 import { LocalLandmarkMarkers } from './LocalLandmarkMarkers';
+import { OsmLeafletMap } from './OsmLeafletMap';
 import { RestaurantMapMarkers } from './RestaurantMapMarkers';
 import {
   fetchRoadRoute,
@@ -704,26 +705,49 @@ export function DriverMissionMap({
           </Marker>
         </MapView>
       ) : (
-        <View style={styles.fallbackMapBg}>
-          <View style={styles.fallbackRouteCard}>
-            <View style={styles.fallbackRouteRow}>
-              <Ionicons name="radio-button-on" size={14} color={colors.success} />
-              <Text style={styles.fallbackRouteAddr} numberOfLines={1}>
-                {restaurantName || pickupAddress || 'Point de départ'}
-              </Text>
-            </View>
-            <View style={styles.fallbackRouteDivider} />
-            <View style={styles.fallbackRouteRow}>
-              <Ionicons name="flag" size={14} color={colors.primary} />
-              <Text style={styles.fallbackRouteAddr} numberOfLines={1}>
-                {destinationAddress || 'Destination client'}
-              </Text>
-            </View>
-          </View>
-          <Text style={styles.fallbackMapText}>
-            {formattedDistance} · ~{formattedEta} (Arrivée {etaClock})
-          </Text>
-        </View>
+        <OsmLeafletMap
+          style={styles.map}
+          initialCenter={{ latitude: initialRegion.latitude, longitude: initialRegion.longitude }}
+          initialZoom={14}
+          focusCenter={isNavigating ? driverLocation : null}
+          polylines={[
+            ...(abRouteCoordinates.length > 1
+              ? [{ coordinates: abRouteCoordinates, color: colors.primary, weight: 4.5 }]
+              : []),
+            ...(routeCoordinates.length > 1
+              ? [{ coordinates: routeCoordinates, color: '#10B981', weight: 3.5, dashed: true }]
+              : []),
+          ]}
+          markers={[
+            {
+              id: 'start',
+              latitude: startPoint.latitude,
+              longitude: startPoint.longitude,
+              color: colors.success,
+              title: restaurantName || pickupAddress || 'Départ',
+              label: 'A',
+              size: 28,
+            },
+            {
+              id: 'end',
+              latitude: endPoint.latitude,
+              longitude: endPoint.longitude,
+              color: colors.primary,
+              title: destinationAddress || 'Destination',
+              label: 'B',
+              size: 28,
+            },
+            {
+              id: 'driver',
+              latitude: driverLocation.latitude,
+              longitude: driverLocation.longitude,
+              color: '#3B82F6',
+              title: 'Votre position GPS',
+              label: '🛵',
+              size: 28,
+            },
+          ]}
+        />
       )}
 
       {gpsPermissionDenied ? (

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Circle, Marker, Polyline, PROVIDER_DEFAULT, Region } from 'react-native-maps';
 import { LocalLandmarkMarkers } from '../../components/LocalLandmarkMarkers';
+import { OsmLeafletMap, OsmMarker } from '../../components/OsmLeafletMap';
 import { RestaurantMapMarkers } from '../../components/RestaurantMapMarkers';
 import { Button } from '../../components/ui';
 import { colors } from '../../constants/theme';
@@ -98,6 +99,7 @@ export default function BookingMap() {
   const [route, setRoute] = useState<Point[]>([]);
   const [loadingLocation, setLoadingLocation] = useState(true);
   const [loadingRoute, setLoadingRoute] = useState(false);
+  const [osmFocusCenter, setOsmFocusCenter] = useState<Point | null>(null);
   const [locationMessage, setLocationMessage] = useState('');
   const [activeSelection, setActiveSelection] = useState<'pickup' | 'destination'>('pickup');
   const [pickupLabel, setPickupLabel] = useState<string>(() =>
@@ -396,10 +398,91 @@ export default function BookingMap() {
             {route.length > 0 ? <Polyline coordinates={route} strokeColor={colors.primary} strokeWidth={5} /> : null}
           </MapView>
         ) : (
-          <View style={styles.fallbackMapBg}>
-            <Ionicons name="location-outline" size={42} color="#4B5563" />
-            <Text style={styles.fallbackMapText}>Sélection GPS active (M'Saken & Messaadine)</Text>
-          </View>
+          <OsmLeafletMap
+            style={styles.map}
+            initialCenter={{ latitude: DEFAULT_REGION.latitude, longitude: DEFAULT_REGION.longitude }}
+            initialZoom={13}
+            focusCenter={osmFocusCenter}
+            circles={[
+              {
+                latitude: MSaken.latitude,
+                longitude: MSaken.longitude,
+                radiusMeters: 2600,
+                fillColor: 'rgba(255,38,56,.08)',
+                strokeColor: 'rgba(255,38,56,.45)',
+              },
+              {
+                latitude: Messaadine.latitude,
+                longitude: Messaadine.longitude,
+                radiusMeters: 2200,
+                fillColor: 'rgba(255,38,56,.08)',
+                strokeColor: 'rgba(255,38,56,.45)',
+              },
+            ]}
+            polylines={
+              route.length > 1
+                ? [{ coordinates: route, color: colors.primary, weight: 5 }]
+                : []
+            }
+            markers={(() => {
+              const list: OsmMarker[] = [];
+              if (mode === 'delivery') {
+                list.push({
+                  id: 'delivery',
+                  ...destinationPoint,
+                  color: colors.primary,
+                  title: 'Adresse de livraison',
+                  label: 'B',
+                  size: 28,
+                });
+              } else if (mode === 'pickup') {
+                list.push({
+                  id: 'pickup',
+                  ...pickupPoint,
+                  color: colors.success,
+                  title: 'Départ',
+                  label: 'A',
+                  size: 28,
+                });
+              } else {
+                list.push(
+                  { id: 'pickup', ...pickupPoint, color: colors.success, title: 'Départ', label: 'A', size: 28 },
+                  { id: 'dest', ...destinationPoint, color: colors.primary, title: 'Destination', label: 'B', size: 28 },
+                );
+              }
+              if (currentPoint && mode !== 'delivery') {
+                list.push({
+                  id: 'current',
+                  ...currentPoint,
+                  color: '#3B82F6',
+                  title: 'Ma position',
+                  size: 16,
+                });
+              }
+              return list;
+            })()}
+            onPress={(point) => {
+              const fallbackLabel = formatHumanReadableAddress(null, point.latitude, point.longitude);
+              if (mode === 'pickup' || (mode === 'itinerary' && activeSelection === 'pickup')) {
+                setPickupPoint(point);
+                setPickupLabel(fallbackLabel);
+                void reverseGeocodeAddress(point.latitude, point.longitude).then((exact) => setPickupLabel(exact));
+                if (mode === 'itinerary') {
+                  setHasSelectedPickup(true);
+                  setActiveSelection('destination');
+                }
+              } else {
+                setDestinationPoint(point);
+                setDestinationLabel(fallbackLabel);
+                void reverseGeocodeAddress(point.latitude, point.longitude).then((exact) => setDestinationLabel(exact));
+                if (mode === 'delivery') {
+                  setHasSelectedDelivery(true);
+                  setIsCurrentPositionSelected(false);
+                }
+                if (mode === 'itinerary') setHasSelectedDestination(true);
+              }
+            }}
+          />
         )}
 
         {loadingLocation || loadingRoute ? <View style={styles.loader}><ActivityIndicator color={colors.primary} /></View> : null}
@@ -467,6 +550,7 @@ export default function BookingMap() {
                 setActiveSelection('destination');
               }
               mapRef.current?.animateToRegion({ ...currentPoint, latitudeDelta: 0.045, longitudeDelta: 0.045 });
+              setOsmFocusCenter(currentPoint);
             }}
           >
             <Ionicons name="locate" size={18} color={colors.success} />

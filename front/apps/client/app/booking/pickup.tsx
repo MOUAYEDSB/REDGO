@@ -17,6 +17,7 @@ import {
 import MapView, { Circle, Marker, Polyline, PROVIDER_DEFAULT, Region } from 'react-native-maps';
 import { Screen } from '../../components/Screen';
 import { LocalLandmarkMarkers } from '../../components/LocalLandmarkMarkers';
+import { OsmLeafletMap } from '../../components/OsmLeafletMap';
 import { RestaurantMapMarkers } from '../../components/RestaurantMapMarkers';
 import { colors } from '../../constants/theme';
 import { ThemePalette, useTheme } from '../../context/ThemeContext';
@@ -644,12 +645,49 @@ export default function BookingPickupScreen() {
                 <Marker coordinate={destinationPoint} title="Arrivée" pinColor={colors.primary} />
               </MapView>
             ) : (
-              <View style={styles.modalFallbackMap}>
-                <Ionicons name="map-outline" size={40} color={colors.textSecondary} />
-                <Text style={styles.modalFallbackText}>
-                  Touchez un raccourci ou utilisez votre position GPS ci-dessous.
-                </Text>
-              </View>
+              <OsmLeafletMap
+                style={StyleSheet.absoluteFill}
+                initialCenter={{ latitude: DEFAULT_REGION.latitude, longitude: DEFAULT_REGION.longitude }}
+                initialZoom={13}
+                circles={[
+                  {
+                    latitude: MSAKEN_CENTER.latitude,
+                    longitude: MSAKEN_CENTER.longitude,
+                    radiusMeters: 2600,
+                    fillColor: 'rgba(255,32,42,0.06)',
+                    strokeColor: 'rgba(255,32,42,0.35)',
+                  },
+                  {
+                    latitude: MESSAADINE_CENTER.latitude,
+                    longitude: MESSAADINE_CENTER.longitude,
+                    radiusMeters: 2200,
+                    fillColor: 'rgba(255,32,42,0.06)',
+                    strokeColor: 'rgba(255,32,42,0.35)',
+                  },
+                ]}
+                polylines={
+                  routeCoords.length > 1
+                    ? [{ coordinates: routeCoords, color: colors.primary, weight: 4 }]
+                    : []
+                }
+                markers={[
+                  { id: 'pickup', ...pickupPoint, color: colors.success, title: 'Départ', label: 'A', size: 26 },
+                  { id: 'destination', ...destinationPoint, color: colors.primary, title: 'Arrivée', label: 'B', size: 26 },
+                ]}
+                onPress={(pt) => {
+                  const label = formatHumanReadableAddress(null, pt.latitude, pt.longitude);
+                  if (activeMapTarget === 'pickup') {
+                    setPickupPoint(pt);
+                    setPickupAddress(label);
+                    setActiveMapTarget('destination');
+                    void reverseGeocodeAddress(pt.latitude, pt.longitude).then((exact) => setPickupAddress(exact));
+                  } else {
+                    setDestinationPoint(pt);
+                    setDestinationAddress(label);
+                    void reverseGeocodeAddress(pt.latitude, pt.longitude).then((exact) => setDestinationAddress(exact));
+                  }
+                }}
+              />
             )}
           </View>
 

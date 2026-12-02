@@ -15,6 +15,7 @@ import { colors } from '../constants/theme';
 import { fetchRoadRoute } from '../services/routing';
 import { Coordinates, DeliveryStop, DriverInfo } from '../types/delivery';
 import { LocalLandmarkMarkers } from './LocalLandmarkMarkers';
+import { OsmLeafletMap, OsmMarker } from './OsmLeafletMap';
 import { RestaurantMapMarkers } from './RestaurantMapMarkers';
 
 const canRenderNativeMap =
@@ -444,24 +445,55 @@ export function LiveTrackingMap({
           )}
         </MapView>
       ) : (
-        /* Mode Fallback Android sans clé API Google Maps : Radar Live Tracking 2.0 */
-        <View style={styles.fallbackMapBg}>
-          <View style={styles.fallbackRadarWrap}>
-            <Animated.View
-              style={[
-                styles.fallbackPulseRing,
-                { transform: [{ scale: pulseScale }], opacity: pulseOpacity },
-              ]}
-            />
-            <View style={styles.driverMarker}>
-              <Ionicons name="bicycle" size={22} color="#FFFFFF" />
-            </View>
-          </View>
-          <Text style={styles.fallbackTitle}>{statusHeadline}</Text>
-          <Text style={styles.fallbackSub}>
-            {customerAddress || "Point d'arrivée REDGO"}
-          </Text>
-        </View>
+        <OsmLeafletMap
+          style={StyleSheet.absoluteFill}
+          initialCenter={{ latitude: initialRegion.latitude, longitude: initialRegion.longitude }}
+          initialZoom={14}
+          focusCenter={followDriver && activeCoord ? activeCoord : null}
+          polylines={
+            routeCoordinates.length > 1
+              ? [{ coordinates: routeCoordinates, color: colors.primary, weight: 4.5 }]
+              : []
+          }
+          markers={(() => {
+            const list: OsmMarker[] = [
+              {
+                id: 'customer',
+                latitude: customerLocation.latitude,
+                longitude: customerLocation.longitude,
+                color: colors.primary,
+                title: customerAddress || 'Votre adresse',
+                label: 'B',
+                size: 28,
+              },
+            ];
+            for (const stop of pickupStops) {
+              if (stop.location?.latitude && stop.location?.longitude) {
+                list.push({
+                  id: `stop-${stop.id}`,
+                  latitude: stop.location.latitude,
+                  longitude: stop.location.longitude,
+                  color: '#F59E0B',
+                  title: stop.businessName,
+                  label: 'A',
+                  size: 24,
+                });
+              }
+            }
+            if (activeCoord) {
+              list.push({
+                id: 'driver',
+                latitude: activeCoord.latitude,
+                longitude: activeCoord.longitude,
+                color: '#10B981',
+                title: driver?.name || 'Chauffeur REDGO',
+                label: '🛵',
+                size: 28,
+              });
+            }
+            return list;
+          })()}
+        />
       )}
 
       {/* Header Flottant (Statut GPS + Distance/ETA) */}
