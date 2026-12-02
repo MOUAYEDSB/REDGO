@@ -113,6 +113,11 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
     [businesses]
   );
 
+  const coursesPartnerBusinesses = useMemo(
+    () => businesses.filter((b) => b.kind === "courses" && b.id !== REDGO_COURSES_ID),
+    [businesses]
+  );
+
   const categoryFilterOptions = useMemo(() => {
     const set = new Set<string>();
     for (const p of products) {
@@ -308,7 +313,17 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
       }
     }
 
+    const firstCoursesStore =
+      coursesPartnerBusinesses.find((b) => b.is_active) ?? coursesPartnerBusinesses[0];
+    const defaultBizId = firstCoursesStore?.id ?? REDGO_COURSES_ID;
+
+    const assignedCatIds = new Set(
+      allBusinessCategories
+        .filter((bc) => bc.business_id === defaultBizId && bc.is_active !== false)
+        .map((bc) => bc.category_id)
+    );
     const firstCoursesCat =
+      allCategories.find((c) => assignedCatIds.has(c.id) && c.is_active !== false) ??
       allCategories.find((c) => c.is_active !== false && c.activity_types?.includes("courses")) ??
       allCategories.find((c) => c.is_active !== false);
 
@@ -319,7 +334,7 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
     setEditorType("courses");
     setDraft({
       ...createEmptyDraft(),
-      business_id: REDGO_COURSES_ID,
+      business_id: defaultBizId,
       category: firstCoursesCat?.name ?? "Épicerie",
       category_id: firstCoursesCat?.id ?? null,
       has_variants: false,
@@ -388,7 +403,8 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
     const fetchedVariants = (variantsRes.data ?? []) as ProductVariantRow[];
     const hasVariants = product.has_variants ?? (fetchedVariants.length > 0);
 
-    const isCourses = product.business_id === REDGO_COURSES_ID;
+    const biz = businessesById.get(product.business_id);
+    const isCourses = product.business_id === REDGO_COURSES_ID || biz?.kind === "courses";
     setEditorType(isCourses ? "courses" : "restaurant");
     setEditingProduct(product);
     setEditingOptionIds(fetchedOptions.map((option) => option.id));
@@ -756,10 +772,12 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
         </div>
 
         <div className="rounded-xl border border-amber-900/40 bg-[#18181B] px-4 py-4">
-          <p className="text-xs font-semibold text-amber-300">🛒 Courses REDGO Direct</p>
+          <p className="text-xs font-semibold text-amber-300">🛒 Courses & Épiceries</p>
           <div className="mt-2 flex items-end justify-between">
             <p className="text-2xl font-black text-amber-200 tabular-nums">{coursesProductsCount}</p>
-            <p className="text-right text-[11px] text-amber-400/80">Stock central</p>
+            <p className="text-right text-[11px] text-amber-400/80">
+              {coursesPartnerBusinesses.length} épicerie{coursesPartnerBusinesses.length > 1 ? "s" : ""}
+            </p>
           </div>
         </div>
 
@@ -862,12 +880,21 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
               className={inputClass}
             >
               <option value="all">Tous les commerces</option>
-              <option value={REDGO_COURSES_ID}>🛒 Courses REDGO (Direct)</option>
-              {restaurantBusinesses.map((b) => (
-                <option key={b.id} value={b.id}>
-                  🍕 {b.name}
-                </option>
-              ))}
+              <optgroup label="🛒 Épiceries & Courses">
+                {coursesPartnerBusinesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    🏪 {b.name}
+                  </option>
+                ))}
+                <option value={REDGO_COURSES_ID}>🛒 Courses REDGO (Direct)</option>
+              </optgroup>
+              <optgroup label="🍕 Restaurants">
+                {restaurantBusinesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    🍕 {b.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
 
@@ -928,11 +955,10 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            isCourses
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isCourses
                               ? "bg-amber-950/80 text-amber-300 border border-amber-800/40"
                               : "bg-pink-950/80 text-pink-300 border border-pink-800/40"
-                          }`}
+                            }`}
                         >
                           {isCourses ? "COURSES" : "RESTO"}
                         </span>
@@ -943,11 +969,10 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                           </span>
                         ) : null}
                         <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            product.is_available
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${product.is_available
                               ? "bg-emerald-950 text-emerald-300 border border-emerald-800/40"
                               : "bg-zinc-800 text-zinc-400"
-                          }`}
+                            }`}
                         >
                           {product.is_available ? "PUBLIÉ" : "MASQUÉ"}
                         </span>
@@ -961,7 +986,11 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
 
                       <p className="mt-1 truncate text-xs text-[#A1A1AA]">
                         <span className="font-semibold text-white">📁 {product.category || "Courses"}</span>
-                        {!isCourses && business ? ` · 📍 ${business.name}` : " · REDGO Direct"}
+                        {business
+                          ? business.id === REDGO_COURSES_ID
+                            ? " · 🛒 REDGO Direct"
+                            : ` · ${isCourses ? "🏪" : "📍"} ${business.name}`
+                          : " · 🛒 REDGO Direct"}
                       </p>
                       {product.description ? (
                         <p className="mt-0.5 truncate text-xs text-[#71717A]">{product.description}</p>
@@ -1023,14 +1052,14 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                     {editingProduct
                       ? "Modifier le produit / plat"
                       : editorType === "courses"
-                        ? "🛒 Ajouter un article Courses (Direct REDGO)"
-                        : "🍕 Ajouter un plat de restaurant"}
+                          ? "🛒 Ajouter un article Courses / Épicerie"
+                          : "🍕 Ajouter un plat de restaurant"}
                   </h2>
                 </div>
                 <p className="mt-1 text-xs text-[#A1A1AA]">
                   {editorType === "courses"
-                    ? "Produit géré directement par REDGO, classé par catégorie (Épicerie, Boissons, etc.)."
-                    : "Plat rattaché au menu d'un restaurant partenaire avec options et variantes de taille/format."}
+                      ? "Article rattaché à une épicerie / supérette partenaire (ou Courses REDGO Direct), classé par catégorie."
+                      : "Plat rattaché au menu d'un restaurant partenaire avec options et variantes de taille/format."}
                 </p>
               </div>
               <button
@@ -1045,7 +1074,7 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
 
             <form onSubmit={saveProduct} className="min-h-0 overflow-y-auto">
               <div className="grid gap-x-4 gap-y-4 p-5 sm:grid-cols-2">
-                {/* Établissement selector (uniquement pour les restos) */}
+                {/* Établissement selector (Resto OU Épicerie/Supérette) */}
                 {editorType === "restaurant" ? (
                   <label className="sm:col-span-2">
                     <span className={labelClass}>Restaurant partenaire *</span>
@@ -1081,14 +1110,37 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                     </select>
                   </label>
                 ) : (
-                  <div className="rounded-lg border border-amber-900/60 bg-amber-950/30 p-3 sm:col-span-2">
-                    <p className="text-xs font-semibold text-amber-200">
-                      🛒 Produit direct REDGO (sans intermédiaire ni établissement)
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
-                      Ce produit sera affiché directement dans l&apos;application aux clients sous sa catégorie (ex. Boissons, Épicerie, etc.).
-                    </p>
-                  </div>
+                  <label className="sm:col-span-2">
+                    <span className={labelClass}>Épicerie / Supérette (ou REDGO Direct) *</span>
+                    <select
+                      required
+                      value={draft.business_id}
+                      onChange={(event) => {
+                        const newBusinessId = event.target.value;
+                        const assignedForNewBiz = allBusinessCategories
+                          .filter((bc) => bc.business_id === newBusinessId && bc.is_active !== false)
+                          .map((bc) => bc.category_id);
+                        const firstCat = allCategories.find((c) => assignedForNewBiz.includes(c.id) && c.is_active !== false);
+
+                        setDraft((current) => ({
+                          ...current,
+                          business_id: newBusinessId,
+                          category: firstCat ? firstCat.name : current.category,
+                          category_id: firstCat ? firstCat.id : current.category_id,
+                          id: idWasEdited || editingProduct ? current.id : generateProductSlug(current.name, newBusinessId, products),
+                        }));
+                      }}
+                      className={inputClass}
+                    >
+                      {coursesPartnerBusinesses.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          🏪 {b.name}
+                          {b.is_active ? "" : " (inactif)"}
+                        </option>
+                      ))}
+                      <option value={REDGO_COURSES_ID}>🛒 Courses REDGO (Direct)</option>
+                    </select>
+                  </label>
                 )}
 
                 {/* SÉLECTEUR PLAT SIMPLE vs PLAT AVEC VARIANTES */}
@@ -1098,11 +1150,10 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                     <button
                       type="button"
                       onClick={() => setDraft((curr) => ({ ...curr, has_variants: false }))}
-                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition ${
-                        !draft.has_variants
+                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition ${!draft.has_variants
                           ? "bg-[#27272A] text-white shadow"
                           : "text-[#A1A1AA] hover:text-white"
-                      }`}
+                        }`}
                     >
                       <span>Plat simple</span>
                       <span className="text-[10px] font-normal text-[#A1A1AA]">(Prix unique)</span>
@@ -1110,11 +1161,10 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                     <button
                       type="button"
                       onClick={() => setDraft((curr) => ({ ...curr, has_variants: true }))}
-                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition ${
-                        draft.has_variants
+                      className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition ${draft.has_variants
                           ? "bg-[#FF2638] text-white shadow"
                           : "text-[#A1A1AA] hover:text-white"
-                      }`}
+                        }`}
                     >
                       <span>Plat avec variantes</span>
                       <span className="text-[10px] font-normal text-white/80">(Tailles, formats, parfums, goûts...)</span>
@@ -1240,13 +1290,12 @@ export default function ProductCatalog({ client }: ProductCatalogProps) {
                                   category_id: cat.id,
                                 }))
                               }
-                              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                                isSelected
+                              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${isSelected
                                   ? "bg-[#FF2638] text-white shadow-sm ring-1 ring-white/30"
                                   : cat.isAssignedToBiz
                                     ? "bg-[#1C1C22] text-white hover:bg-[#27272A] border border-[#3F3F46]"
                                     : "bg-[#141418] text-[#8F9196] hover:bg-[#222228] hover:text-white border border-[#27272E]"
-                              }`}
+                                }`}
                             >
                               <span>{isSelected ? "✓" : "🏷️"}</span>
                               <span>{cat.name}</span>
