@@ -7,6 +7,8 @@ import { Screen } from '../../components/Screen';
 import { colors } from '../../constants/theme';
 import { formatMillimes } from '../../services/cart';
 import { supabase } from '../../services/supabase';
+import { subscribeLiveEvents } from '../../services/liveSync';
+import { playOrderAcceptedAlert } from '../../services/soundAlert';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -44,6 +46,7 @@ export default function BookingSearchingScreen() {
   const goToTracking = () => {
     if (isNavigating.current) return;
     isNavigating.current = true;
+    playOrderAcceptedAlert();
     router.replace({
       pathname: `/ride/tracking/${id}`,
       params: {
@@ -112,11 +115,11 @@ export default function BookingSearchingScreen() {
     };
 
     void pollRide(); // immediate first fetch
-    const pollInterval = setInterval(() => void pollRide(), 2500);
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
 
     // ── 2. Realtime subscription on scooter_rides ──────────────────────────
     const channel = client
-      .channel(`searching-ride:${id}`)
+      .channel(`searching-ride:${id}:${Date.now()}`)
       .on(
         'postgres_changes',
         {
@@ -135,16 +138,28 @@ export default function BookingSearchingScreen() {
         if (!active) return;
         if (status === 'SUBSCRIBED') {
           setStatusMessage('En attente de l\'acceptation d\'un chauffeur…');
+          if (pollInterval) {
+            clearInterval(pollInterval);
+            pollInterval = null;
+          }
         }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          // Realtime failed — polling will still work
-          setStatusMessage('Suivi en temps réel limité. Vérification toutes les 2s…');
+          // Realtime failed — start fallback polling
+          setStatusMessage('Suivi en temps réel limité. Vérification toutes les 3s…');
+          if (!pollInterval) {
+            pollInterval = setInterval(() => void pollRide(), 3000);
+          }
         }
       });
 
+    const unsubscribeBroadcast = subscribeLiveEvents(['ride_updated', 'mission_updated'], () => {
+      if (active && !isNavigating.current) void pollRide();
+    });
+
     return () => {
       active = false;
-      clearInterval(pollInterval);
+      unsubscribeBroadcast();
+      if (pollInterval) clearInterval(pollInterval);
       void client.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

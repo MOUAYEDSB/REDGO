@@ -155,6 +155,16 @@ export function notifyDriverUpdates() {
   LISTENERS.forEach((cb) => {
     try { cb(); } catch (e) { console.warn(e); }
   });
+  try {
+    // Diffuser aussi en temps réel via Supabase Broadcast pour tous les écrans client & chauffeur
+    const { broadcastLiveEvent } = require('./liveSync');
+    broadcastLiveEvent('mission_updated');
+    broadcastLiveEvent('order_updated');
+    broadcastLiveEvent('ride_updated');
+    broadcastLiveEvent('notification_updated');
+  } catch {
+    // Ignorer
+  }
 }
 
 export const FALLBACK_OPEN_MISSIONS: OpenDriverMissionRow[] = [];

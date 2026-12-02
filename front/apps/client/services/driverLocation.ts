@@ -140,18 +140,24 @@ export function subscribeToDriverLocation(
       )
       .subscribe((status, error) => {
         if (!active) return;
-        if (status === 'SUBSCRIBED') onState('connecting', 'En attente de la position du coursier…');
+        if (status === 'SUBSCRIBED') {
+          onState('connecting', 'En attente de la position du coursier…');
+          if (pollInterval) {
+            clearInterval(pollInterval);
+            pollInterval = null;
+          }
+        }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           onState('error', error?.message ?? 'Connexion au suivi interrompue.');
+          if (!pollInterval) {
+            pollInterval = setInterval(() => {
+              void fetchLatest();
+            }, 4000);
+          }
         }
       });
 
     await fetchLatest();
-
-    // Filet de sécurité : rafraîchissement périodique toutes les 3s si WebSocket ralenti
-    pollInterval = setInterval(() => {
-      void fetchLatest();
-    }, 3000);
   })().catch((error: unknown) => {
     if (active) onState('error', error instanceof Error ? error.message : 'Erreur de suivi inconnue.');
   });

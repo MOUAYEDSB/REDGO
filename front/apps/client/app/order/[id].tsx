@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { DeliveryStatusCard } from '../../components/DeliveryStatusCard';
 import { DriverInfoCard } from '../../components/DriverInfoCard';
 import { LiveTrackingMap } from '../../components/LiveTrackingMap';
@@ -14,6 +14,8 @@ import { LocationConnectionState, subscribeToDriverLocation } from '../../servic
 import { fetchCustomerOrderById } from '../../services/ordersHistory';
 import { DeliveryOrder } from '../../types/delivery';
 import { subscribeDriverUpdates } from '../../services/driverMissions';
+import { subscribeLiveEvents } from '../../services/liveSync';
+import { playOrderAcceptedAlert, playStatusUpdateAlert } from '../../services/soundAlert';
 import { requireSupabase } from '../../services/supabase';
 
 export default function LiveDeliveryTrackingScreen() {
@@ -85,6 +87,7 @@ export default function LiveDeliveryTrackingScreen() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [driverLocation, setDriverLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [trackingState, setTrackingState] = useState<LocationConnectionState>('connecting');
+  const lastOrderStatusRef = useRef<string | null>(null);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -102,6 +105,18 @@ export default function LiveDeliveryTrackingScreen() {
       try {
         const realOrder = await fetchCustomerOrderById(String(id));
         if (realOrder && isMounted) {
+          const prevStatus = lastOrderStatusRef.current;
+          if (prevStatus && prevStatus !== realOrder.status) {
+            if (
+              (prevStatus === 'pending' || prevStatus === 'searching_driver') &&
+              realOrder.status !== 'cancelled'
+            ) {
+              playOrderAcceptedAlert();
+            } else {
+              playStatusUpdateAlert();
+            }
+          }
+          lastOrderStatusRef.current = realOrder.status;
           setOrder(realOrder);
           setHasLoadedRealOrder(true);
         }
@@ -117,7 +132,8 @@ export default function LiveDeliveryTrackingScreen() {
       if (isMounted) void fetchStatus();
     });
 
-    // Écoute Supabase Realtime (sans polling)
+    // Écoute Supabase Realtime (avec secours uniquement si WebSocket coupé)
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
     const client = requireSupabase();
     const channelName = `order-status-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = client
@@ -136,11 +152,42 @@ export default function LiveDeliveryTrackingScreen() {
           if (isMounted) void fetchStatus();
         }
       )
-      .subscribe();
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'delivery_order_stops', filter: `order_id=eq.${id}` },
+        () => {
+          if (isMounted) void fetchStatus();
+        }
+      )
+      .subscribe((status) => {
+        if (!isMounted) return;
+        if (status === 'SUBSCRIBED' && fallbackInterval) {
+          clearInterval(fallbackInterval);
+          fallbackInterval = null;
+        }
+        if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && !fallbackInterval) {
+          fallbackInterval = setInterval(() => {
+            if (isMounted) void fetchStatus();
+          }, 4000);
+        }
+      });
+
+    const unsubscribeBroadcast = subscribeLiveEvents(['order_updated', 'mission_updated'], () => {
+      if (isMounted) void fetchStatus();
+    });
+
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && isMounted) {
+        void fetchStatus();
+      }
+    });
 
     return () => {
       isMounted = false;
       unsubscribeDriver();
+      unsubscribeBroadcast();
+      appStateSub.remove();
+      if (fallbackInterval) clearInterval(fallbackInterval);
       void client.removeChannel(channel);
     };
   }, [id]);

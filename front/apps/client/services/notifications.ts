@@ -1,3 +1,4 @@
+import { broadcastLiveEvent, subscribeLiveEvents } from './liveSync';
 import { requireSupabase } from './supabase';
 
 export type UserNotification = {
@@ -92,6 +93,7 @@ export function subscribeToMyNotifications(
 ): () => void {
   try {
     const client = requireSupabase();
+    let lastNotifiedId: string | null = null;
     const channelName = `user-notifs-${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = client
       .channel(channelName)
@@ -100,6 +102,7 @@ export function subscribeToMyNotifications(
         { event: 'INSERT', schema: 'public', table: 'user_notifications', filter: `user_id=eq.${userId}` },
         (payload: any) => {
           if (payload?.new) {
+            lastNotifiedId = payload.new.id ?? lastNotifiedId;
             onInsert(mapRow(payload.new));
           }
           onAnyChange?.();
@@ -114,7 +117,33 @@ export function subscribeToMyNotifications(
       )
       .subscribe();
 
+    const unsubscribeBroadcast = subscribeLiveEvents(['notification_updated'], () => {
+      onAnyChange?.();
+      void (async () => {
+        try {
+          const { data } = await (client as any)
+            .from('user_notifications')
+            .select('*')
+            .eq('user_id', userId)
+            .eq('is_read', false)
+            .order('created_at', { ascending: false })
+            .limit(1);
+          const newest = data?.[0];
+          if (newest && newest.id !== lastNotifiedId) {
+            const ageMs = Date.now() - new Date(newest.created_at).getTime();
+            if (ageMs < 15000) {
+              lastNotifiedId = newest.id;
+              onInsert(mapRow(newest));
+            }
+          }
+        } catch {
+          // Ignorer
+        }
+      })();
+    });
+
     return () => {
+      unsubscribeBroadcast();
       void client.removeChannel(channel);
     };
   } catch {

@@ -19,6 +19,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { formatMillimes } from '../../services/cart';
 import { fetchCustomerReviewedDeliveryIds, submitDriverReview } from '../../services/driverReviews';
 import { requireSupabase } from '../../services/supabase';
+import { subscribeLiveEvents } from '../../services/liveSync';
 import {
   CustomerOrder,
   CustomerOrderItem,
@@ -82,8 +83,15 @@ export default function OrdersScreen() {
           },
         )
         .subscribe();
+      const unsubscribeBroadcast = subscribeLiveEvents(
+        ['order_updated', 'mission_updated', 'ride_updated'],
+        () => {
+          if (active) void loadData();
+        },
+      );
       return () => {
         active = false;
+        unsubscribeBroadcast();
         void client.removeChannel(channel);
       };
     } catch {

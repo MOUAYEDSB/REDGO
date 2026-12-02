@@ -11,6 +11,7 @@ import { formatMillimes } from '../../../services/cart';
 import { MESSAADINE_CENTER, MSAKEN_CENTER } from '../../../services/delivery';
 import { subscribeToDriverLocation, LocationConnectionState } from '../../../services/driverLocation';
 import { requireSupabase } from '../../../services/supabase';
+import { subscribeLiveEvents } from '../../../services/liveSync';
 import { RideStage, ScooterTaxiOrder } from '../../../types/ride';
 
 export default function RideTrackingScreen() {
@@ -144,13 +145,11 @@ export default function RideTrackingScreen() {
     };
 
     void fetchRideStatus();
-    const interval = setInterval(() => {
-      void fetchRideStatus();
-    }, 2500);
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
 
     const client = requireSupabase();
     const channel = client
-      .channel(`ride-status-${id}`)
+      .channel(`ride-status-${id}-${Date.now()}`)
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'scooter_rides', filter: `id=eq.${id}` },
@@ -158,11 +157,34 @@ export default function RideTrackingScreen() {
           if (isMounted) void fetchRideStatus();
         }
       )
-      .subscribe();
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'driver_missions', filter: `scooter_ride_id=eq.${id}` },
+        () => {
+          if (isMounted) void fetchRideStatus();
+        }
+      )
+      .subscribe((status) => {
+        if (!isMounted) return;
+        if (status === 'SUBSCRIBED' && fallbackInterval) {
+          clearInterval(fallbackInterval);
+          fallbackInterval = null;
+        }
+        if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && !fallbackInterval) {
+          fallbackInterval = setInterval(() => {
+            if (isMounted) void fetchRideStatus();
+          }, 4000);
+        }
+      });
+
+    const unsubscribeBroadcast = subscribeLiveEvents(['ride_updated', 'mission_updated'], () => {
+      if (isMounted) void fetchRideStatus();
+    });
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      unsubscribeBroadcast();
+      if (fallbackInterval) clearInterval(fallbackInterval);
       void client.removeChannel(channel);
     };
   }, [id]);

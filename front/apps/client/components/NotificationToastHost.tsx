@@ -11,6 +11,7 @@ import {
   UserNotification,
 } from '../services/notifications';
 import { getNotificationPrefs } from '../services/profileSettings';
+import { playNewMissionAlert, playOrderAcceptedAlert, playStatusUpdateAlert } from '../services/soundAlert';
 
 export function NotificationToastHost() {
   const { user } = useRedgoAuth();
@@ -24,11 +25,17 @@ export function NotificationToastHost() {
 
     const unsubscribe = subscribeToMyNotifications(user.id, async (notif) => {
       const prefs = await getNotificationPrefs();
-      if (notif.category === 'order' || notif.category === 'ride') {
-        if (!prefs.orderUpdates) return;
-      }
       if (notif.category === 'mission') {
         if (!prefs.driverAlerts) return;
+        playNewMissionAlert();
+      } else if (notif.category === 'order' || notif.category === 'ride') {
+        if (!prefs.orderUpdates) return;
+        const lowerTitle = (notif.title || '').toLowerCase();
+        if (lowerTitle.includes('accept') || lowerTitle.includes('assign')) {
+          playOrderAcceptedAlert();
+        } else {
+          playStatusUpdateAlert();
+        }
       }
 
       setActiveNotif(notif);

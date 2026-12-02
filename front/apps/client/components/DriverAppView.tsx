@@ -4,6 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,6 +19,8 @@ import { useRedgoAuth } from '../context/RedgoAuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { authEnabled } from '../services/auth';
 import { DriverMissionMap } from './DriverMissionMap';
+import { subscribeLiveEvents } from '../services/liveSync';
+import { playNewMissionAlert } from '../services/soundAlert';
 import {
   acceptDriverMission,
   callCustomer,
@@ -90,6 +93,7 @@ export default function DriverAppView({
   const [profile, setProfile] = useState<DriverProfileRow | null>(null);
   const [activeMission, setActiveMission] = useState<ActiveDriverMissionRow | null>(null);
   const [openMissions, setOpenMissions] = useState<OpenDriverMissionRow[]>([]);
+  const knownOpenMissionIdsRef = useRef<Set<string>>(new Set());
   const [openMissionDetails, setOpenMissionDetails] = useState<Record<string, OpenMissionDetail>>({});
   const [todayEarnings, setTodayEarnings] = useState<DriverEarningsSummary>({
     todayMillimes: 0,
@@ -220,6 +224,13 @@ export default function DriverAppView({
       const isOnline = nextProfile ? nextProfile.is_online : true;
       if (isOnline && !nextActive) {
         const nextOpen = await listOpenDriverMissions();
+        if (hasLoadedOnceRef.current) {
+          const hasNewMission = nextOpen.some((m) => !knownOpenMissionIdsRef.current.has(m.mission_id));
+          if (hasNewMission) {
+            playNewMissionAlert();
+          }
+        }
+        knownOpenMissionIdsRef.current = new Set(nextOpen.map((m) => m.mission_id));
         setOpenMissions(nextOpen);
         if (nextOpen.length > 0) {
           const detailsMap = await fetchOpenMissionDetailsBatch(nextOpen).catch(() => ({}));
@@ -250,24 +261,64 @@ export default function DriverAppView({
 
       let client: ReturnType<typeof requireSupabase> | null = null;
       let channel: any = null;
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+      const scheduleRealtimeRefresh = () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          void refresh();
+        }, 150);
+      };
+
       if (userId && !isPreview) {
         try {
           client = requireSupabase();
           const channelName = `driver-live-${userId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
           channel = client
             .channel(channelName)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_missions' }, () => void refresh())
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_orders' }, () => void refresh())
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'scooter_rides' }, () => void refresh())
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_reviews' }, () => void refresh())
-            .subscribe();
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_missions' }, scheduleRealtimeRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_orders' }, scheduleRealtimeRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_order_stops' }, scheduleRealtimeRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'scooter_rides' }, scheduleRealtimeRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_reviews' }, scheduleRealtimeRefresh)
+            .on(
+              'postgres_changes',
+              { event: 'UPDATE', schema: 'public', table: 'driver_profiles', filter: `id=eq.${userId}` },
+              scheduleRealtimeRefresh,
+            )
+            .subscribe((status) => {
+              if (status === 'SUBSCRIBED' && fallbackInterval) {
+                clearInterval(fallbackInterval);
+                fallbackInterval = null;
+              }
+              if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && !fallbackInterval) {
+                fallbackInterval = setInterval(() => {
+                  void refresh();
+                }, 4000);
+              }
+            });
         } catch {
           // Ignorer si client non prêt
         }
       }
 
+      const unsubscribeBroadcast = subscribeLiveEvents(
+        ['mission_created', 'mission_updated', 'order_updated', 'ride_updated'],
+        scheduleRealtimeRefresh,
+      );
+
+      const appStateSub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          void refresh();
+        }
+      });
+
       return () => {
         unsubscribe();
+        unsubscribeBroadcast();
+        appStateSub.remove();
+        if (debounceTimer) clearTimeout(debounceTimer);
+        if (fallbackInterval) clearInterval(fallbackInterval);
         if (client && channel) {
           void client.removeChannel(channel);
         }

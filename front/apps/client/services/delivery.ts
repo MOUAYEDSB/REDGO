@@ -1,5 +1,6 @@
 import { CartItem } from '../types/cart';
 import { DeliveryOrder } from '../types/delivery';
+import { broadcastLiveEvent } from './liveSync';
 import { requireSupabase } from './supabase';
 
 export type CreateDeliveryOrderInput = {
@@ -70,5 +71,7 @@ export async function createDeliveryOrder(input: CreateDeliveryOrderInput): Prom
     paymentMethod: 'cash',
     driver: null,
   };
+  broadcastLiveEvent('mission_created', { orderId: row.id });
+  broadcastLiveEvent('notification_updated', { orderId: row.id });
   return payload;
 }

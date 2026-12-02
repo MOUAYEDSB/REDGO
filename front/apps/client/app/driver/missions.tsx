@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -24,6 +24,9 @@ import {
   openNavigationApp,
   subscribeDriverUpdates,
 } from '../../services/driverMissions';
+import { requireSupabase } from '../../services/supabase';
+import { subscribeLiveEvents } from '../../services/liveSync';
+import { playNewMissionAlert } from '../../services/soundAlert';
 
 function formatMissionTimeAgo(isoDate?: string | null): string {
   if (!isoDate) return 'En direct';
@@ -49,6 +52,8 @@ export default function DriverMissionsScreen() {
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [selectedMapMissionId, setSelectedMapMissionId] = useState<string | null>(null);
   const [liveClock, setLiveClock] = useState(getLiveClockString);
+  const hasLoadedOnceRef = useRef(false);
+  const knownMissionIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const t = setInterval(() => setLiveClock(getLiveClockString()), 15000);
@@ -63,7 +68,14 @@ export default function DriverMissionsScreen() {
         listOpenDriverMissions().catch(() => []),
       ]);
       setActiveMission(nextActive);
-      setMissions(nextOpen || []);
+      const list = nextOpen || [];
+      if (hasLoadedOnceRef.current) {
+        const hasNew = list.some((m) => !knownMissionIdsRef.current.has(m.mission_id));
+        if (hasNew) playNewMissionAlert();
+      }
+      hasLoadedOnceRef.current = true;
+      knownMissionIdsRef.current = new Set(list.map((m) => m.mission_id));
+      setMissions(list);
     } catch {
       setMissions([]);
     } finally {
@@ -78,7 +90,46 @@ export default function DriverMissionsScreen() {
       const unsubscribe = subscribeDriverUpdates(() => {
         void loadData();
       });
-      return () => unsubscribe();
+
+      let client: ReturnType<typeof requireSupabase> | null = null;
+      let channel: ReturnType<ReturnType<typeof requireSupabase>['channel']> | null = null;
+      let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+      try {
+        client = requireSupabase();
+        const channelName = `driver-open-missions-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        channel = client
+          .channel(channelName)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_missions' }, () => void loadData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_orders' }, () => void loadData())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'scooter_rides' }, () => void loadData())
+          .subscribe((status) => {
+            if (status === 'SUBSCRIBED' && fallbackInterval) {
+              clearInterval(fallbackInterval);
+              fallbackInterval = null;
+            }
+            if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && !fallbackInterval) {
+              fallbackInterval = setInterval(() => {
+                void loadData();
+              }, 4000);
+            }
+          });
+      } catch {
+        // Ignorer si client non prêt
+      }
+
+      const unsubscribeBroadcast = subscribeLiveEvents(
+        ['mission_created', 'mission_updated', 'order_updated', 'ride_updated'],
+        () => void loadData(),
+      );
+
+      return () => {
+        unsubscribe();
+        unsubscribeBroadcast();
+        if (fallbackInterval) clearInterval(fallbackInterval);
+        if (client && channel) {
+          void client.removeChannel(channel);
+        }
+      };
     }, [loadData]),
   );
 

@@ -1,4 +1,5 @@
 import { ScooterTaxiOrder } from '../types/ride';
+import { broadcastLiveEvent } from './liveSync';
 import { requireSupabase } from './supabase';
 
 export type CreateRideInput = {
@@ -112,6 +113,8 @@ export async function createScooterRide(input: CreateRideInput): Promise<Scooter
       console.warn('[createScooterRide] driver_missions insert warning:', err?.message);
     });
 
+  broadcastLiveEvent('mission_created', { rideId: row.id });
+  broadcastLiveEvent('notification_updated', { rideId: row.id });
   return {
     id: row.id,
     reference: row.reference ?? reference,
