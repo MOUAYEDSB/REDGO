@@ -348,7 +348,11 @@ export default function RideTrackingScreen() {
       />
 
       {id !== 'ride_101' ? (
-        <CashPaymentPanel targetType="scooter_ride" targetId={String(id)} />
+        <CashPaymentPanel
+          targetType="scooter_ride"
+          targetId={String(id)}
+          isCompleted={ride.status === 'ride_completed'}
+        />
       ) : null}
 
       {/* Itinerary Details */}

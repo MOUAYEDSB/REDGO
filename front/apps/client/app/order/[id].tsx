@@ -307,7 +307,11 @@ export default function LiveDeliveryTrackingScreen() {
           />
 
           {id !== 'order_default' && order.status !== 'cancelled' ? (
-            <CashPaymentPanel targetType="delivery" targetId={String(id)} />
+            <CashPaymentPanel
+              targetType="delivery"
+              targetId={String(id)}
+              isCompleted={order.status === 'delivered'}
+            />
           ) : null}
 
           {canCancel ? (

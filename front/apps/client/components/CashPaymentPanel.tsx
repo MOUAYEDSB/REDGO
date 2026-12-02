@@ -15,17 +15,19 @@ import QRCode from 'react-native-qrcode-svg';
 import { colors } from '../constants/theme';
 import { formatMillimes } from '../services/cart';
 import { fetchCustomerReviewForTarget, submitDriverReview } from '../services/driverReviews';
+import { broadcastLiveEvent, subscribeLiveEvents } from '../services/liveSync';
 import { requireSupabase } from '../services/supabase';
 import { getCashPaymentStatus, issueCashPaymentQr } from '../services/cashPayment';
 
 type Props = {
   targetType: CashPaymentMissionType;
   targetId: string;
+  isCompleted?: boolean;
 };
 
 const QUICK_TAGS = ['⚡ Rapide', '😊 Très aimable', '🛵 Conduite sûre', '📦 Commande soignée'];
 
-export function CashPaymentPanel({ targetType, targetId }: Props) {
+export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: Props) {
   const [payment, setPayment] = useState<CashPaymentStatusRow | null>(null);
   const [qr, setQr] = useState<CashPaymentQrRow | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -70,25 +72,35 @@ export function CashPaymentPanel({ targetType, targetId }: Props) {
     return () => clearInterval(timer);
   }, [qr]);
 
-  // Écoute temps réel Supabase pour détecter dès que le chauffeur valide l'encaissement
+  // Écoute temps réel Supabase + Broadcast pour QR, paiement et fin de livraison
   useEffect(() => {
-    if (!payment || payment.payment_status === 'paid') return;
+    const unsubscribeBroadcast = subscribeLiveEvents(
+      ['order_updated', 'mission_updated', 'ride_updated'],
+      () => void refresh(),
+    );
+
+    let client: ReturnType<typeof requireSupabase> | null = null;
+    let channel: any = null;
     try {
-      const client = requireSupabase();
+      client = requireSupabase();
       const channelName = `cash-payment-${targetType}-${targetId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const channel = client
+      channel = client
         .channel(channelName)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'cash_payments' }, () => void refresh())
         .subscribe();
-      return () => {
-        void client.removeChannel(channel);
-      };
     } catch {
-      return undefined;
+      // Ignorer si client non prêt
     }
-  }, [payment, refresh, targetType, targetId]);
 
-  const handleIssueQr = async () => {
+    return () => {
+      unsubscribeBroadcast();
+      if (client && channel) {
+        void client.removeChannel(channel);
+      }
+    };
+  }, [refresh, targetType, targetId]);
+
+  const handleIssueQr = useCallback(async () => {
     setIsIssuing(true);
     setError(null);
     try {
@@ -100,7 +112,17 @@ export function CashPaymentPanel({ targetType, targetId }: Props) {
     } finally {
       setIsIssuing(false);
     }
-  };
+  }, [refresh, targetId, targetType]);
+
+  // Affichage automatique du QR code en temps réel dès que la commande est prête pour paiement
+  useEffect(() => {
+    if (!payment || payment.payment_status === 'paid' || isCompleted) return;
+    if (!payment.ready_for_payment || isIssuing) return;
+    const expired = qr ? Date.parse(qr.expires_at) <= Date.now() : false;
+    if (!qr || expired) {
+      void handleIssueQr();
+    }
+  }, [handleIssueQr, isCompleted, isIssuing, payment, qr]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -120,6 +142,7 @@ export function CashPaymentPanel({ targetType, targetId }: Props) {
         rating,
         comment: finalComment,
       });
+      broadcastLiveEvent('mission_updated', { targetType, targetId });
       await AsyncStorage.setItem(
         `@redgo_review_${targetId}`,
         JSON.stringify({
@@ -141,6 +164,7 @@ export function CashPaymentPanel({ targetType, targetId }: Props) {
 
   const isExpired = qr ? Date.parse(qr.expires_at) <= Date.now() : false;
   const isPaid = payment?.payment_status === 'paid';
+  const showReviewSection = isPaid || Boolean(isCompleted);
 
   return (
     <View style={styles.card}>
@@ -175,13 +199,15 @@ export function CashPaymentPanel({ targetType, targetId }: Props) {
             <Text style={styles.amount}>{formatMillimes(payment.amount_millimes)}</Text>
           </View>
 
-          {/* CAS 1 : PAIEMENT CONFIRMÉ PAR LE CHAUFFEUR -> NOTATION & AVIS */}
-          {isPaid ? (
+          {/* CAS 1 : PAIEMENT CONFIRMÉ OU COMMANDE LIVRÉE -> NOTATION & AVIS */}
+          {showReviewSection ? (
             <View style={styles.reviewSection}>
               <View style={styles.paidSuccessBanner}>
                 <Ionicons name="checkmark-done" size={20} color={colors.success} />
                 <Text style={styles.paidSuccessText}>
-                  Espèces encaissées par le chauffeur avec succès !
+                  {isPaid
+                    ? 'Espèces encaissées par le chauffeur avec succès !'
+                    : 'Commande livrée ! Vous pouvez maintenant noter votre chauffeur.'}
                 </Text>
               </View>
 
