@@ -14,12 +14,14 @@ type OrderStatusTimelineProps = {
   currentStage: DeliveryStage;
   hasCourses: boolean;
   hasFood: boolean;
+  hasReview?: boolean;
 };
 
 export function OrderStatusTimeline({
   currentStage,
   hasCourses,
   hasFood,
+  hasReview = false,
 }: OrderStatusTimelineProps) {
   // Build only relevant steps based on order composition
   const steps: TimelineStep[] = [
@@ -70,7 +72,7 @@ export function OrderStatusTimeline({
     {
       key: 'cash_collected',
       title: 'Espèces réglées',
-      description: 'Paiement perçu · Commande terminée',
+      description: 'Confirmation manuelle ou par QR code · Livraison terminée',
     },
   );
 
@@ -82,10 +84,12 @@ export function OrderStatusTimeline({
       <Text style={styles.title}>Statut de la livraison</Text>
 
       {steps.map((step, index) => {
-        const isPast = index < activeIndex;
-        const isCurrent = index === activeIndex;
-        const isFuture = index > activeIndex;
         const isLast = index === steps.length - 1;
+        const rawPast = index < activeIndex;
+        const rawCurrent = index === activeIndex;
+        const isPast = rawPast || (rawCurrent && isLast && hasReview);
+        const isCurrent = rawCurrent && !isPast;
+        const isFuture = index > activeIndex;
 
         return (
           <View key={step.key} style={styles.stepRow}>

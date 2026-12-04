@@ -1,0 +1,31 @@
+{
+  "name": "@redgo/frontend",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "start": "npm run client",
+    "client": "npm run start --workspace @redgo/client",
+    "client:ios": "npm run ios --workspace @redgo/client",
+    "client:android": "npm run android --workspace @redgo/client",
+    "admin": "npm run dev --workspace @redgo/admin",
+    "build": "npm run build --workspace @redgo/admin && npm run typecheck --workspace @redgo/client",
+    "lint": "npm run lint --workspace @redgo/admin && npm run lint --workspace @redgo/client",
+    "typecheck": "npm run typecheck --workspace @redgo/client && npm run build --workspace @redgo/admin"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "dependencies": {
+    "expo-build-properties": "~58.0.12",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

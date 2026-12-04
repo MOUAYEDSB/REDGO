@@ -23,11 +23,19 @@ type Props = {
   targetType: CashPaymentMissionType;
   targetId: string;
   isCompleted?: boolean;
+  autoShowQr?: boolean;
+  onReviewSubmitted?: () => void;
 };
 
 const QUICK_TAGS = ['⚡ Rapide', '😊 Très aimable', '🛵 Conduite sûre', '📦 Commande soignée'];
 
-export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: Props) {
+export function CashPaymentPanel({
+  targetType,
+  targetId,
+  isCompleted = false,
+  autoShowQr = false,
+  onReviewSubmitted,
+}: Props) {
   const [payment, setPayment] = useState<CashPaymentStatusRow | null>(null);
   const [qr, setQr] = useState<CashPaymentQrRow | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -62,9 +70,10 @@ export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: 
         setRating(existing.rating);
         setComment(existing.comment);
         setReviewSubmitted(true);
+        onReviewSubmitted?.();
       }
     });
-  }, [refresh, targetType, targetId]);
+  }, [onReviewSubmitted, refresh, targetType, targetId]);
 
   useEffect(() => {
     if (!qr) return;
@@ -100,29 +109,29 @@ export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: 
     };
   }, [refresh, targetType, targetId]);
 
-  const handleIssueQr = useCallback(async () => {
+  const handleIssueQr = useCallback(async (silent = false) => {
     setIsIssuing(true);
-    setError(null);
+    if (!silent) setError(null);
     try {
       const issued = await issueCashPaymentQr(targetType, targetId);
       setQr(issued);
       await refresh();
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (!silent) setError(errorMessage(cause));
     } finally {
       setIsIssuing(false);
     }
   }, [refresh, targetId, targetType]);
 
-  // Affichage automatique du QR code en temps réel dès que la commande est prête pour paiement
+  // Affichage automatique du QR code en temps réel dès que le livreur est en route vers le client ou prêt
   useEffect(() => {
     if (!payment || payment.payment_status === 'paid' || isCompleted) return;
-    if (!payment.ready_for_payment || isIssuing) return;
+    if ((!payment.ready_for_payment && !autoShowQr) || isIssuing) return;
     const expired = qr ? Date.parse(qr.expires_at) <= Date.now() : false;
     if (!qr || expired) {
-      void handleIssueQr();
+      void handleIssueQr(true);
     }
-  }, [handleIssueQr, isCompleted, isIssuing, payment, qr]);
+  }, [autoShowQr, handleIssueQr, isCompleted, isIssuing, payment, qr]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -155,6 +164,7 @@ export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: 
         }),
       );
       setReviewSubmitted(true);
+      onReviewSubmitted?.();
     } catch (err: any) {
       setError(err?.message || "Impossible d'enregistrer votre avis pour le moment.");
     } finally {
@@ -179,12 +189,12 @@ export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: 
         </View>
         <View style={styles.titleCopy}>
           <Text style={styles.title}>
-            {isPaid ? 'Paiement espèces validé' : 'Paiement en espèces'}
+            {isPaid ? 'Livraison terminée · Espèces réglées' : 'Paiement en espèces'}
           </Text>
           <Text style={styles.subtitle}>
             {isPaid
-              ? 'Le chauffeur a confirmé la réception des espèces.'
-              : 'La confirmation s’effectue sur l’appareil du chauffeur.'}
+              ? 'Paiement en espèces confirmé (manuellement ou par QR code) à la livraison.'
+              : 'Présentez ce QR code ou confirmez le règlement en espèces avec le livreur.'}
           </Text>
         </View>
       </View>
@@ -206,7 +216,7 @@ export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: 
                 <Ionicons name="checkmark-done" size={20} color={colors.success} />
                 <Text style={styles.paidSuccessText}>
                   {isPaid
-                    ? 'Espèces encaissées par le chauffeur avec succès !'
+                    ? 'Espèces réglées et livraison confirmée (manuellement ou par QR code) !'
                     : 'Commande livrée ! Vous pouvez maintenant noter votre chauffeur.'}
                 </Text>
               </View>
@@ -331,11 +341,11 @@ export function CashPaymentPanel({ targetType, targetId, isCompleted = false }: 
               ) : null}
 
               {/* Bouton pour afficher / renouveler le QR */}
-              {payment.ready_for_payment ? (
+              {payment.ready_for_payment || autoShowQr ? (
                 <Pressable
                   accessibilityRole="button"
                   disabled={isIssuing}
-                  onPress={() => void handleIssueQr()}
+                  onPress={() => void handleIssueQr(false)}
                   style={[styles.qrActionBtn, isIssuing && styles.disabled]}
                 >
                   {isIssuing ? (

@@ -352,6 +352,11 @@ export default function RideTrackingScreen() {
           targetType="scooter_ride"
           targetId={String(id)}
           isCompleted={ride.status === 'ride_completed'}
+          autoShowQr={
+            ride.status === 'arrived_at_pickup' ||
+            ride.status === 'ride_started' ||
+            ride.status === 'ride_completed'
+          }
         />
       ) : null}
 

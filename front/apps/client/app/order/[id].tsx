@@ -87,6 +87,7 @@ export default function LiveDeliveryTrackingScreen() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [driverLocation, setDriverLocation] = useState<{ latitude: number; longitude: number } | null>(null);
   const [trackingState, setTrackingState] = useState<LocationConnectionState>('connecting');
+  const [hasSubmittedReview, setHasSubmittedReview] = useState(false);
   const lastOrderStatusRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -304,13 +305,16 @@ export default function LiveDeliveryTrackingScreen() {
             currentStage={order.status}
             hasCourses={order.hasCourses}
             hasFood={order.hasFood}
+            hasReview={hasSubmittedReview}
           />
 
           {id !== 'order_default' && order.status !== 'cancelled' ? (
             <CashPaymentPanel
               targetType="delivery"
               targetId={String(id)}
-              isCompleted={order.status === 'delivered'}
+              isCompleted={order.status === 'delivered' || order.status === 'cash_collected'}
+              autoShowQr={order.status === 'on_the_way' || order.status === 'delivered'}
+              onReviewSubmitted={() => setHasSubmittedReview(true)}
             />
           ) : null}
 
