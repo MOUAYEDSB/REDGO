@@ -337,15 +337,15 @@ export function getOrderStatusMeta(status: DeliveryStage): {
       };
     case 'delivered':
       return {
-        label: 'Livrée avec succès',
-        color: '#22C55E',
-        bg: 'rgba(34, 197, 94, 0.12)',
-        icon: 'checkmark-done-circle',
-        progressPercent: 100,
+        label: 'Livreur chez vous',
+        color: '#FBBF24',
+        bg: 'rgba(251, 191, 36, 0.14)',
+        icon: 'location',
+        progressPercent: 95,
       };
     case 'cash_collected':
       return {
-        label: 'Payée & Terminée',
+        label: 'Livrée · Payée',
         color: '#22C55E',
         bg: 'rgba(34, 197, 94, 0.12)',
         icon: 'checkmark-done-circle',

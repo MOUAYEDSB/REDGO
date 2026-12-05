@@ -312,7 +312,7 @@ export default function LiveDeliveryTrackingScreen() {
             <CashPaymentPanel
               targetType="delivery"
               targetId={String(id)}
-              isCompleted={order.status === 'delivered' || order.status === 'cash_collected'}
+              isCompleted={order.status === 'cash_collected'}
               autoShowQr={order.status === 'on_the_way' || order.status === 'delivered'}
               onReviewSubmitted={() => setHasSubmittedReview(true)}
             />

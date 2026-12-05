@@ -66,12 +66,12 @@ export function OrderStatusTimeline({
     },
     {
       key: 'delivered',
-      title: 'Commande livrée',
-      description: 'Le livreur est arrivé à destination',
+      title: 'Livreur chez vous',
+      description: 'Le livreur est arrivé · Présentez le QR ou réglez en espèces',
     },
     {
       key: 'cash_collected',
-      title: 'Espèces réglées',
+      title: 'Commande livrée & réglée',
       description: 'Confirmation manuelle ou par QR code · Livraison terminée',
     },
   );

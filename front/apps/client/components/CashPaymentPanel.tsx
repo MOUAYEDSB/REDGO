@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { CashPaymentMissionType, CashPaymentQrRow, CashPaymentStatusRow } from '@redgo/shared';
 import { router } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -40,6 +40,7 @@ export function CashPaymentPanel({
   const [qr, setQr] = useState<CashPaymentQrRow | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isIssuing, setIsIssuing] = useState(false);
+  const autoIssuedAttemptKeyRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, setClock] = useState(0);
 
@@ -123,15 +124,19 @@ export function CashPaymentPanel({
     }
   }, [refresh, targetId, targetType]);
 
-  // Affichage automatique du QR code en temps réel dès que le livreur est en route vers le client ou prêt
+  // Affichage automatique du QR code en temps réel (une seule tentative par état pour éviter toute boucle)
   useEffect(() => {
     if (!payment || payment.payment_status === 'paid' || isCompleted) return;
-    if ((!payment.ready_for_payment && !autoShowQr) || isIssuing) return;
+    if (!payment.ready_for_payment && !autoShowQr) return;
     const expired = qr ? Date.parse(qr.expires_at) <= Date.now() : false;
-    if (!qr || expired) {
-      void handleIssueQr(true);
-    }
-  }, [autoShowQr, handleIssueQr, isCompleted, isIssuing, payment, qr]);
+    if (qr && !expired) return;
+
+    const attemptKey = `${payment.ready_for_payment ? 'ready' : 'route'}-${expired ? 'exp' : 'init'}`;
+    if (autoIssuedAttemptKeyRef.current === attemptKey) return;
+    autoIssuedAttemptKeyRef.current = attemptKey;
+
+    void handleIssueQr(true);
+  }, [autoShowQr, handleIssueQr, isCompleted, payment, qr]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>

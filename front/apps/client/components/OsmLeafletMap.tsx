@@ -102,6 +102,8 @@ export function OsmLeafletMap({
     height: 0,
   });
 
+  const containerRef = useRef<any>(null);
+  const containerPagePosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const centerRef = useRef(center);
   const zoomRef = useRef(zoom);
   const layoutRef = useRef(layout);
@@ -113,6 +115,14 @@ export function OsmLeafletMap({
   zoomRef.current = zoom;
   layoutRef.current = layout;
   onPressRef.current = onPress;
+
+  const measureContainer = () => {
+    containerRef.current?.measureInWindow?.((x: number, y: number) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        containerPagePosRef.current = { x, y };
+      }
+    });
+  };
 
   useEffect(() => {
     if (focusCenter) {
@@ -128,6 +138,7 @@ export function OsmLeafletMap({
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
           didPanRef.current = false;
+          measureContainer();
           dragStartWorldRef.current = {
             x: lonToWorldX(centerRef.current.longitude, zoomRef.current),
             y: latToWorldY(centerRef.current.latitude, zoomRef.current),
@@ -147,12 +158,20 @@ export function OsmLeafletMap({
         },
         onPanResponderRelease: (evt) => {
           if (!didPanRef.current && onPressRef.current && layoutRef.current.width > 0) {
-            const { locationX, locationY } = evt.nativeEvent;
+            const { pageX, pageY, locationX, locationY } = evt.nativeEvent;
+            const tapX =
+              Number.isFinite(pageX) && containerPagePosRef.current.x >= 0
+                ? pageX - containerPagePosRef.current.x
+                : locationX;
+            const tapY =
+              Number.isFinite(pageY) && containerPagePosRef.current.y >= 0
+                ? pageY - containerPagePosRef.current.y
+                : locationY;
             const z = zoomRef.current;
             const cx = lonToWorldX(centerRef.current.longitude, z);
             const cy = latToWorldY(centerRef.current.latitude, z);
-            const worldX = cx - layoutRef.current.width / 2 + locationX;
-            const worldY = cy - layoutRef.current.height / 2 + locationY;
+            const worldX = cx - layoutRef.current.width / 2 + tapX;
+            const worldY = cy - layoutRef.current.height / 2 + tapY;
             onPressRef.current({
               latitude: worldYToLat(worldY, z),
               longitude: worldXToLon(worldX, z),
@@ -169,6 +188,7 @@ export function OsmLeafletMap({
     if (width > 0 && height > 0) {
       setLayout({ width, height });
     }
+    measureContainer();
   };
 
   const centerWorldX = lonToWorldX(center.longitude, zoom);
@@ -206,24 +226,26 @@ export function OsmLeafletMap({
   });
 
   return (
-    <View style={[styles.container, style]} onLayout={handleLayout}>
+    <View ref={containerRef} style={[styles.container, style]} onLayout={handleLayout}>
       <View style={StyleSheet.absoluteFill} {...panResponder.panHandlers}>
-        {tiles.map((t) => (
-          <Image
-            key={t.key}
-            source={{
-              uri: t.url,
-              headers: { 'User-Agent': 'REDGO-App/1.0' },
-            }}
-            style={{
-              position: 'absolute',
-              left: t.left,
-              top: t.top,
-              width: TILE_SIZE,
-              height: TILE_SIZE,
-            }}
-          />
-        ))}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+          {tiles.map((t) => (
+            <Image
+              key={t.key}
+              source={{
+                uri: t.url,
+                headers: { 'User-Agent': 'REDGO-App/1.0' },
+              }}
+              style={{
+                position: 'absolute',
+                left: t.left,
+                top: t.top,
+                width: TILE_SIZE,
+                height: TILE_SIZE,
+              }}
+            />
+          ))}
+        </View>
 
         {layout.width > 0 && layout.height > 0 ? (
           <Svg

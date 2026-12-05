@@ -53,7 +53,7 @@ export default function OrdersScreen() {
     const list = await fetchCustomerOrders();
     setOrders(list);
     const completedIds = list
-      .filter((o) => o.status === 'delivered' || o.status === 'cash_collected')
+      .filter((o) => o.status === 'cash_collected')
       .map((o) => o.id);
     if (completedIds.length > 0) {
       const revMap = await fetchCustomerReviewedDeliveryIds(completedIds);
@@ -137,7 +137,6 @@ export default function OrdersScreen() {
   const activeOrdersCount = useMemo(() => {
     return orders.filter(
       (o) =>
-        o.status !== 'delivered' &&
         o.status !== 'cash_collected' &&
         o.status !== 'cancelled'
     ).length;
@@ -148,14 +147,13 @@ export default function OrdersScreen() {
     if (activeTab === 'active') {
       return orders.filter(
         (o) =>
-          o.status !== 'delivered' &&
           o.status !== 'cash_collected' &&
           o.status !== 'cancelled'
       );
     }
     if (activeTab === 'completed') {
       return orders.filter(
-        (o) => o.status === 'delivered' || o.status === 'cash_collected'
+        (o) => o.status === 'cash_collected'
       );
     }
     if (activeTab === 'cancelled') {
@@ -254,7 +252,6 @@ export default function OrdersScreen() {
           {displayedOrders.map((order: CustomerOrder) => {
             const meta = getOrderStatusMeta(order.status);
             const isOngoing =
-              order.status !== 'delivered' &&
               order.status !== 'cash_collected' &&
               order.status !== 'cancelled';
 
@@ -397,7 +394,7 @@ export default function OrdersScreen() {
                   </View>
 
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    {(order.status === 'delivered' || order.status === 'cash_collected') ? (
+                    {order.status === 'cash_collected' ? (
                       reviewedMap[order.id] ? (
                         <View
                           style={{
