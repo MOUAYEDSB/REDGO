@@ -81,14 +81,15 @@ export default function RoleSelection() {
         {!authEnabled
           ? 'Mode aperçu : explorez les espaces sans créer de compte ni vous connecter.'
           : user
-          ? 'Vous ne pouvez ouvrir que les espaces autorisés pour votre compte.'
-          : 'Choisissez votre espace, puis connectez-vous ou créez votre compte.'}
+            ? 'Vous ne pouvez ouvrir que les espaces autorisés pour votre compte.'
+            : 'Choisissez votre espace, puis connectez-vous ou créez votre compte.'}
       </Text>
 
       <RoleCard
         title="Espace Client"
         description="Commandez vos courses, vos repas et vos trajets en scooter."
         icon="cart-outline"
+        backgroundImage={require('../assets/role-client-bg.jpg')}
         enabled={!user || roles.includes('client')}
         actionLabel={!authEnabled ? 'Explorer l’espace client' : user ? 'Ouvrir mon espace' : 'Créer un compte client'}
         onPress={() => continueAs('client', true)}
@@ -101,17 +102,18 @@ export default function RoleSelection() {
         title="Espace Chauffeur"
         description="Rejoignez REDGO pour les livraisons et les courses scooter."
         icon="bicycle-outline"
+        backgroundImage={require('../assets/role-driver-bg.jpg')}
         enabled={!user || roles.includes('driver') || driverApplicationStatus === null}
         actionLabel={
           !authEnabled
             ? 'Explorer l’aperçu chauffeur'
             : user
-            ? roles.includes('driver')
-              ? 'Ouvrir mon espace'
-              : driverApplicationStatus === 'pending'
-                ? 'Demande en attente'
-                : 'Demander l’accès chauffeur'
-            : 'Candidater comme chauffeur'
+              ? roles.includes('driver')
+                ? 'Ouvrir mon espace'
+                : driverApplicationStatus === 'pending'
+                  ? 'Demande en attente'
+                  : 'Demander l’accès chauffeur'
+              : 'Candidater comme chauffeur'
         }
         onPress={() => continueAs('driver', true)}
         loginLabel="Déjà chauffeur ? Se connecter"
@@ -144,6 +146,7 @@ function RoleCard({
   title,
   description,
   icon,
+  backgroundImage,
   enabled,
   actionLabel,
   onPress,
@@ -155,6 +158,7 @@ function RoleCard({
   title: string;
   description: string;
   icon: React.ComponentProps<typeof Ionicons>['name'];
+  backgroundImage?: number;
   enabled: boolean;
   actionLabel: string;
   onPress: () => void;
@@ -171,6 +175,12 @@ function RoleCard({
       onPress={onPress}
       style={({ pressed }) => [styles.card, !enabled && styles.cardDisabled, pressed && styles.pressed]}
     >
+      {backgroundImage ? (
+        <>
+          <Image source={backgroundImage} style={StyleSheet.absoluteFill} contentFit="cover" />
+          <View style={[StyleSheet.absoluteFill, styles.cardScrim]} />
+        </>
+      ) : null}
       <View style={styles.cardTop}>
         <View style={styles.cardIcon}><Ionicons name={icon} size={24} color={colors.primary} /></View>
         <Ionicons name="arrow-forward-circle" size={25} color={enabled ? colors.primary : colors.textSecondary} />
@@ -204,7 +214,18 @@ const styles = StyleSheet.create({
   brandName: { color: colors.text, fontSize: 18, fontWeight: '900', letterSpacing: 2.5 },
   title: { color: colors.text, fontSize: 27, fontWeight: '900', lineHeight: 34, marginTop: 31 },
   subtitle: { color: colors.textSecondary, fontSize: 13, lineHeight: 20, marginTop: 8, marginBottom: 21 },
-  card: { backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 18, marginBottom: 14 },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 18,
+    marginBottom: 14,
+    overflow: 'hidden',
+  },
+  cardScrim: {
+    backgroundColor: 'rgba(11, 11, 14, 0.28)',
+  },
   cardDisabled: { opacity: 0.45 },
   cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   cardIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#351417' },
